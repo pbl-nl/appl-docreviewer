@@ -81,7 +81,7 @@ class FileParser:
                 "indicator_url": doc_metadata.get('keywords', '').strip(),
                 "indicator_closed": doc_metadata.get('trapped', '').strip(),
                 # add filename to metadata
-                "filename": file_path.split('\\')[-1]
+                "filename": file_path.replace('\\', '/').rsplit('/', 1)[-1]
                 }
 
     def convert_docx_to_pdf(self, docx_path: str) -> str:
@@ -160,8 +160,9 @@ class FileParser:
         logger.info("Extracting pdf metadata")
         doc = fitz.open(file_path)
         # when pdf is a conversion, store the original filename in the vectorstore
-        if 'conversions' in file_path:
-            file_path = file_path.replace('conversions\\', '').split('.pdf')[0]
+        pdf_path = Path(file_path)
+        if pdf_path.parent.name == 'conversions' and pdf_path.name.lower().endswith('.docx.pdf'):
+            file_path = str(pdf_path.parent.parent / pdf_path.stem)
         metadata = self.get_metadata(file_path, doc.metadata)
         pages = []
         page_with_max_text = -1
