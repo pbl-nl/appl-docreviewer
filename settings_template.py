@@ -186,11 +186,3 @@ CHAIN_NAME = "conversationalretrievalchain"
 
 # CHAIN_TYPE must be one of: "stuff",
 CHAIN_TYPE = "stuff"
-
-# RETRIEVER_PROMPT represents the type of retriever that is used to extract chunks from the vectorstore
-# value must be one of "openai_rag", "openai_rag_concise", "openai_rag_language", "yesno"
-# see file prompt_templates.py for explanation
-RETRIEVER_PROMPT_TEMPLATE = "openai_rag"
-
-# MAX_INGESTION_SIZE represents the maximum size of the folder in MB
-MAX_INGESTION_SIZE = 50

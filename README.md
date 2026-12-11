@@ -50,7 +50,6 @@ At a high level, the pipeline is:
 - `review.py`: script-style review workflow utilities
 - `ingest/`: parsing, chunking, embedding, vector store creation
 - `query/`: retriever and LLM query chain creation
-- `prompts/`: prompt templates used by retrieval/querying
 - `docs/`: example datasets and generated review artifacts
 - `tests/`: ingestion/query tests
 - `settings.py`: active runtime settings

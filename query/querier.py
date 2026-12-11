@@ -12,7 +12,6 @@ from ingest.embeddings_creator import EmbeddingsCreator
 from ingest.vectorstore_creator import VectorStoreCreator
 from query.llm_creator import LLMCreator
 from query.retriever_creator import RetrieverCreator
-import prompts.prompt_templates as pr
 import utils as ut
 
 
@@ -49,36 +48,11 @@ class Querier:
         self.embeddings = EmbeddingsCreator(self.embeddings_provider,
                                             self.embeddings_model).get_embeddings()
 
-    def get_qa_template(self,
-                        retriever_prompt_template_setting: str) -> str:
-        """
-        get the appropriate RAG prompt for querying
-
-        Parameters
-        ----------
-        retriever_prompt_template_setting : str
-            retriever prompt template setting
-
-        Returns
-        -------
-        str
-            template string
-        """
-        current_template = pr.OPENAI_RAG_TEMPLATE
-        if retriever_prompt_template_setting == "openai_rag_concise":
-            current_template = pr.OPENAI_RAG_CONCISE_TEMPLATE
-        elif retriever_prompt_template_setting == "openai_rag_language":
-            current_template = pr.OPENAI_RAG_LANGUAGE_TEMPLATE
-        elif retriever_prompt_template_setting == "yesno":
-            current_template = pr.YES_NO_TEMPLATE
-
-        return current_template
-
     def make_chain(self,
                    content_folder: str,
                    vecdb_folder: str,
-                   search_filter: Dict = None,
-                   qa_template_file_path_or_string: Optional[str | Path] = None) -> None:
+                   qa_template_string: str | Path,
+                   search_filter: Optional[Dict] = None) -> None:
         """
         Creates the chain that is used for question answering
 
@@ -88,10 +62,11 @@ class Querier:
             the content folder name
         vecdb_folder : str
             the folder of the vector database that is associated with the content folder
+        qa_template_string : str | Path
+            the path to the template file or a string with the template;
+            the template must contain the placeholders {question} and {context}
         search_filter : Dict, optional
             dictionary of search filters, by default None
-        qa_template_file_path_or_string : str | Path, optional
-            the path to the template file or a string with the template, by default None
         """
         # get vector store
         self.vector_store = VectorStoreCreator().get_vectorstore(embeddings=self.embeddings,
@@ -107,18 +82,15 @@ class Querier:
                                      search_type=self.search_type,
                                      score_threshold=self.score_threshold).get_retriever(search_filter=search_filter)
 
-        # get appropriate RAG prompt for querying:
-        # if qa_template_file_path is provided, use the template from the file
-        # else, use the template from the settings
-        if isinstance(qa_template_file_path_or_string, Path):
-            with open(qa_template_file_path_or_string, 'r') as file:
+        # get RAG prompt for querying, either from a template file or from a template string
+        if isinstance(qa_template_string, Path):
+            with open(qa_template_string, 'r') as file:
                 current_template = file.read()
-                prompt = PromptTemplate.from_template(template=current_template)
-        elif isinstance(qa_template_file_path_or_string, str):
-            prompt = PromptTemplate.from_template(template=qa_template_file_path_or_string)
+        elif isinstance(qa_template_string, str) and qa_template_string.strip():
+            current_template = qa_template_string
         else:
-            current_template = self.get_qa_template(settings.RETRIEVER_PROMPT_TEMPLATE)
-            prompt = PromptTemplate.from_template(template=current_template)
+            raise ValueError("A QA template (file path or non-empty string) is required to create the chain.")
+        prompt = PromptTemplate.from_template(template=current_template)
 
         # get chain
         if self.chain_name == "conversationalretrievalchain":
