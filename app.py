@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import html
+import time
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -2275,14 +2276,73 @@ def create_answers_for_folder(question_list_path: str,
         json.dump(sorted_answer_rows, file, indent=2, ensure_ascii=False)
 
 
-def handle_ingestion(folder_path: str, ingest_file_filter: List[str]) -> Iterator[Tuple[str, str]]:
+def _parse_num_repetitions(value: Any) -> Optional[int]:
     """
-    Main loop of this module
+    Convert the number-of-repetitions input into a positive integer.
+
+    Parameters
+    ----------
+    value : Any
+        raw value from the number-of-repetitions input.
+
+    Returns
+    -------
+    Optional[int]
+        positive integer number of repetitions, or None when the value is invalid.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return 1
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not number.is_integer() or number < 1:
+        return None
+    return int(number)
+
+
+def _create_timestamped_output_folder(review_folder: Path) -> Path:
+    """
+    Create a new, uniquely timestamped output folder inside the review folder.
+
+    Parameters
+    ----------
+    review_folder : Path
+        path of the review folder in which the output folder is created.
+
+    Returns
+    -------
+    Path
+        path of the created output folder.
+    """
+    while True:
+        timestamp = datetime.now().strftime("%Y%m%d_%Hh%Mm%Ss")
+        output_folder = review_folder / timestamp
+        try:
+            output_folder.mkdir()
+            return output_folder
+        except FileExistsError:
+            # Timestamps have one-second resolution; wait so consecutive repetitions get distinct folders.
+            time.sleep(0.2)
+
+
+def handle_ingestion(
+    folder_path: str,
+    ingest_file_filter: List[str],
+    num_repetitions: Any = 1,
+) -> Iterator[Tuple[str, str]]:
+    """
+    Main loop of this module for handling document ingestion and processing with repetitions.
 
     Parameters
     ----------
     folder_path : str
         the path of the folder with documents
+    ingest_file_filter : List[str]
+        names of the files to process; empty means all supported files
+    num_repetitions : Any
+        number of times the list of questions is answered; each repetition gets its own
+        timestamped output folder
     """
     # determine the list of relevant files in document folder
     status_lines: List[str] = []
@@ -2314,6 +2374,11 @@ def handle_ingestion(folder_path: str, ingest_file_filter: List[str]) -> Iterato
         return
 
     documents_root = Path(folder_path).expanduser().resolve()
+    run_count = _parse_num_repetitions(num_repetitions)
+    if run_count is None:
+        yield _ingestion_payload("Number of repetitions must be a positive integer.", str(documents_root))
+        return
+
     yield _emit_status(f"Starting review run for folder: {documents_root}", str(documents_root))
 
     all_paths = _list_document_paths_direct(documents_root)
@@ -2350,11 +2415,6 @@ def handle_ingestion(folder_path: str, ingest_file_filter: List[str]) -> Iterato
                                                     embeddings_model=embeddings_model)
         yield _emit_status("Prepared vector store path.", str(documents_root))
 
-        # create output folder with timestamp
-        timestamp = datetime.now().strftime("%Y%m%d_%Hh%Mm%Ss")
-        os.mkdir(os.path.join(folder_path, f"review/{timestamp}"))
-        yield _emit_status(f"Created output folder review/{timestamp}.", str(documents_root))
-
         # path of file with review questions
         question_list_path = os.path.join(folder_path, "review", "questions.json")
         question_list_path_obj = Path(question_list_path)
@@ -2373,11 +2433,6 @@ def handle_ingestion(folder_path: str, ingest_file_filter: List[str]) -> Iterato
             )
         except OSError:
             yield _emit_status("Using latest questions.json.", str(documents_root))
-
-        # copy the question list file to the output folder and run from this snapshot
-        destination_path = os.path.join(folder_path, f"review/{timestamp}", "questions.json")
-        shutil.copy(question_list_path, destination_path)
-        yield _emit_status("Copied questions.json snapshot for this run.", str(documents_root))
 
         # ingest documents if documents in source folder path are not ingested yet
         yield _emit_status("Checking or building vector store (may take a while)...", str(documents_root))
@@ -2422,20 +2477,6 @@ def handle_ingestion(folder_path: str, ingest_file_filter: List[str]) -> Iterato
 
         yield _emit_status("Vector store ready.", str(documents_root))
 
-        # write settings to file
-        output_path_settings = os.path.join(
-            folder_path, f"review/{timestamp}", "settings.txt"
-        )
-        write_settings(input_path=folder_path,
-                       confidential=confidential,
-                       output_path=output_path_settings)
-        yield _emit_status("Saved run settings snapshot.", str(documents_root))
-
-        # Create answers and store them in the file specified by output_path
-        output_path_review = os.path.join(
-            folder_path, f"review/{timestamp}", "answers.json"
-        )
-
         # create instance of Querier once
         yield _emit_status("Initializing query engine...", str(documents_root))
         querier = Querier(
@@ -2445,19 +2486,57 @@ def handle_ingestion(folder_path: str, ingest_file_filter: List[str]) -> Iterato
             embeddings_model=embeddings_model,
         )
         yield _emit_status("Query engine ready.", str(documents_root))
-        yield _emit_status("Starting question processing...", str(documents_root))
 
-        for progress_message in create_answers_for_folder(
-            question_list_path=destination_path,
-            review_files=review_paths,
-            content_folder_name=content_folder_name,
-            querier=querier,
-            vecdb_folder_path=vecdb_folder_path,
-            output_path=output_path_review,
-        ):
-            yield _emit_status(progress_message, str(documents_root))
+        review_folder = Path(folder_path) / "review"
+        # all repetitions use the questions snapshot taken at the start of the first run
+        questions_snapshot_path: Optional[Path] = None
+        for run_number in range(1, run_count + 1):
+            run_label = f"Run {run_number}/{run_count}: " if run_count > 1 else ""
 
-        completion_message = "Successfully reviewed the documents."
+            # create output folder with timestamp
+            output_folder = _create_timestamped_output_folder(review_folder)
+            yield _emit_status(
+                f"{run_label}Created output folder review/{output_folder.name}.",
+                str(documents_root),
+            )
+
+            # copy the question list file to the output folder and run from this snapshot
+            destination_path = output_folder / "questions.json"
+            shutil.copy(questions_snapshot_path or question_list_path, destination_path)
+            questions_snapshot_path = questions_snapshot_path or destination_path
+            yield _emit_status(f"{run_label}Copied questions.json snapshot for this run.", str(documents_root))
+
+            # write settings to file
+            write_settings(input_path=folder_path,
+                           confidential=confidential,
+                           output_path=str(output_folder / "settings.txt"))
+            yield _emit_status(f"{run_label}Saved run settings snapshot.", str(documents_root))
+
+            # Create answers and store them in the file specified by output_path
+            output_path_review = output_folder / "answers.json"
+            yield _emit_status(f"{run_label}Starting question processing...", str(documents_root))
+
+            for progress_message in create_answers_for_folder(
+                question_list_path=str(destination_path),
+                review_files=review_paths,
+                content_folder_name=content_folder_name,
+                querier=querier,
+                vecdb_folder_path=vecdb_folder_path,
+                output_path=output_path_review,
+            ):
+                yield _emit_status(f"{run_label}{progress_message}", str(documents_root))
+
+            if run_count > 1:
+                yield _emit_status(
+                    f"{run_label}Completed (output in review/{output_folder.name}).",
+                    str(documents_root),
+                )
+
+        completion_message = (
+            f"Successfully reviewed the documents in {run_count} repetitions."
+            if run_count > 1
+            else "Successfully reviewed the documents."
+        )
         logger.info(completion_message)
         yield _emit_status(completion_message, str(documents_root))
     except Exception as exc:
@@ -2485,6 +2564,16 @@ with gr.Blocks(analytics_enabled=False) as demo:
                 label="Files to process",
                 info="Select one or more files. Leave empty to process all supported files.",
                 elem_id="ingest-file-filter",
+            )
+
+            num_repetitions_input = gr.Number(
+                label="Number of repetitions",
+                info="Each repetition gets its own timestamped output folder.",
+                value=1,
+                minimum=1,
+                precision=0,
+                step=1,
+                interactive=True,
             )
 
         with gr.Group(visible=False) as analyse_sidebar_group:
@@ -2747,7 +2836,7 @@ with gr.Blocks(analytics_enabled=False) as demo:
 
     go_btn_run_event = go_btn.click(
         fn=handle_ingestion,
-        inputs=[folder_path_input, ingest_file_filter],
+        inputs=[folder_path_input, ingest_file_filter, num_repetitions_input],
         outputs=[status_messages, active_folder],
     )
     go_btn_run_event.then(
