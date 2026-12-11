@@ -214,15 +214,25 @@ If the same configuration is reused, ingestion can reuse and sync the existing v
 
 ## Testing
 
-Unit/integration tests are available in `tests/test_ingest_and_query.py`.
+Unit/integration tests for the `ingest` and `query` packages are in `tests/`, with one test module per source module:
 
-Run:
+- `tests/ingest/`: `test_file_parser.py`, `test_splitter_creator.py`, `test_embeddings_creator.py`,
+  `test_vectorstore_creator.py`, `test_project_paths.py`, `test_ingester.py`
+- `tests/query/`: `test_llm_creator.py`, `test_retrieve_parent_chunks.py`, `test_retriever_creator.py`,
+  `test_querier.py`
+
+The tests run fully offline: LLMs, embedding models, the flashrank reranker, the tokenizer and the Word-to-PDF
+conversion are replaced by fakes, while parsing, chunking and the Chroma vector store run for real in temporary folders.
+No credentials, `.env` file or Microsoft Word installation are needed. If `settings.py` is missing,
+`settings_template.py` is used.
+
+Run (requires `pytest`, e.g. `conda install -n appl-docreviewer pytest`):
 
 ```powershell
-python -m unittest tests/test_ingest_and_query.py
+python -m pytest
 ```
 
-Note: Some tests rely on environment-specific paths and provider credentials and may require adaptation for your machine.
+Tests marked `xfail` document known issues in the code under test.
 
 ## Troubleshooting
 
