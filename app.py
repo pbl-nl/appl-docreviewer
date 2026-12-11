@@ -1975,8 +1975,7 @@ def write_settings(
         file.write(f"settings.RERANK =  {settings.RERANK} \n")
         file.write(f"settings.RERANK_PROVIDER =  {settings.RERANK_PROVIDER} \n")
         file.write(f"settings.RERANK_MODEL =  {settings.RERANK_MODEL} \n")
-        file.write(f"settings.CHUNK_K_FOR_RERANK =  {settings.CHUNK_K_FOR_RERANK} \n")
-        file.write(f"settings.RETRIEVER_PROMPT_TEMPLATE =  {settings.RETRIEVER_PROMPT_TEMPLATE} \n\n")
+        file.write(f"settings.CHUNK_K_FOR_RERANK =  {settings.CHUNK_K_FOR_RERANK} \n\n")
 
 
 def check_string_formatting(
@@ -2166,14 +2165,15 @@ def create_answers_for_folder(question_list_path: str,
                     review_task=review_task,
                 )
 
-                # Synthesis instructions are validated, but not used as QA templates.
-                chain_instruction = None if review_task == "synthesis" else review_instruction
+                # Synthesis instructions are validated, but not used as QA templates:
+                # the per-document answers for synthesis are generated with the default answer template.
+                chain_instruction = DEFAULT_ANSWER_TEMPLATE if review_task == "synthesis" else review_instruction
 
                 # create the query chain with a search filter and answer each question for each document
                 querier.make_chain(content_folder=content_folder_name,
                                    vecdb_folder=vecdb_folder_path,
                                    search_filter={"filename": review_file_name},
-                                   qa_template_file_path_or_string=chain_instruction)
+                                   qa_template_string=chain_instruction)
 
                 # Generate answer
                 answer, sources = generate_answer(querier=querier,
