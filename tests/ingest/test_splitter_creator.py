@@ -48,9 +48,20 @@ def test_recursive_character_splitter_respects_chunk_size():
     assert " ".join(chunks) == text
 
 
+@pytest.fixture
+def make_nltk_splitter():
+    def _make_nltk_splitter(chunk_size, chunk_overlap, language):
+        try:
+            return SplitterCreator("NLTKTextSplitter", chunk_size, chunk_overlap).get_splitter(language)
+        except LookupError:
+            pytest.skip(f"NLTK tokenizer data for {language} is not available locally")
+
+    return _make_nltk_splitter
+
+
 @pytest.mark.parametrize("language", ["english", "dutch"])
-def test_nltk_splitter_uses_language(language):
-    text_splitter = SplitterCreator("NLTKTextSplitter", 100, 10).get_splitter(language)
+def test_nltk_splitter_uses_language(language, make_nltk_splitter):
+    text_splitter = make_nltk_splitter(100, 10, language)
 
     assert isinstance(text_splitter, splitter.NLTKTextSplitter)
     assert text_splitter._language == language
@@ -60,10 +71,10 @@ def test_nltk_splitter_uses_language(language):
     assert text_splitter._chunk_overlap == 10
 
 
-def test_nltk_splitter_splits_on_sentences():
+def test_nltk_splitter_splits_on_sentences(make_nltk_splitter):
     text = "This is the first sentence. This is the second sentence. And here is a third one."
 
-    chunks = SplitterCreator("NLTKTextSplitter", 60, 0).get_splitter("english").split_text(text)
+    chunks = make_nltk_splitter(60, 0, "english").split_text(text)
 
     assert chunks == ["This is the first sentence. This is the second sentence.",
                       "And here is a third one."]
