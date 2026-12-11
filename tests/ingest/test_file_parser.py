@@ -243,16 +243,28 @@ def test_parse_pymupdf_ignores_image_blocks(parser, tmp_path):
     assert pages == [(0, " Text below the image.\n")]
 
 
-def test_parse_pymupdf_of_conversion_refers_to_original_docx(parser, tmp_path, make_pdf):
-    docx_file = tmp_path / "report.docx"
+@pytest.mark.parametrize("filename", ["report.docx", "report.pdf.docx"])
+def test_parse_pymupdf_of_conversion_refers_to_original_docx(parser, tmp_path, make_pdf, filename):
+    docx_file = tmp_path / filename
     docx_file.write_bytes(b"dummy docx")
     (tmp_path / "conversions").mkdir()
-    pdf_path = make_pdf(tmp_path / "conversions" / "report.docx.pdf", pages=[["Some converted English text."]])
+    pdf_path = make_pdf(tmp_path / "conversions" / (filename + ".pdf"), pages=[["Some converted English text."]])
 
     _, metadata = parser.parse_pymupdf(pdf_path)
 
-    assert metadata["filename"] == "report.docx"
+    assert metadata["filename"] == filename
     assert metadata["last_change_time"] == os.stat(docx_file).st_mtime
+
+
+def test_parse_pymupdf_of_regular_pdf_under_conversions_path(parser, tmp_path, make_pdf):
+    folder = tmp_path / "conversions" / "documents"
+    folder.mkdir(parents=True)
+    pdf_path = make_pdf(folder / "report.pdf", pages=[["Some English text."]])
+
+    _, metadata = parser.parse_pymupdf(pdf_path)
+
+    assert metadata["filename"] == "report.pdf"
+    assert metadata["last_change_time"] == os.stat(pdf_path).st_mtime
 
 
 # ---------- parse_word ----------
