@@ -81,7 +81,7 @@ class FileParser:
                 "indicator_url": doc_metadata.get('keywords', '').strip(),
                 "indicator_closed": doc_metadata.get('trapped', '').strip(),
                 # add filename to metadata
-                "filename": file_path.split('\\')[-1]
+                "filename": file_path.replace('\\', '/').rsplit('/', 1)[-1]
                 }
 
     def convert_docx_to_pdf(self, docx_path: str) -> str:

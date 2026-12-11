@@ -69,6 +69,16 @@ def test_get_metadata_uses_empty_strings_for_missing_keys(parser):
                         "filename": "file.txt"}
 
 
+@pytest.mark.parametrize("file_path", [
+    "/docs/sub/file.pdf",
+    "C:\\docs\\sub\\file.pdf",
+    "C:\\docs/sub\\file.pdf",
+    "file.pdf",
+])
+def test_get_metadata_extracts_filename_with_either_path_separator(parser, file_path):
+    assert parser.get_metadata(file_path, {})["filename"] == "file.pdf"
+
+
 # ---------- convert_docx_to_pdf ----------
 def test_convert_docx_to_pdf_creates_conversions_folder_and_converts(monkeypatch, parser, tmp_path):
     calls = []
